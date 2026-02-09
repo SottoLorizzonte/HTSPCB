@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HTS PCB Production Simulator</title>
+    <style>
+        :root { --ind-orange: #ff8c00; --ind-grey: #2b2b2b; --ind-steel: #8e8e8e; --ind-black: #121212; --ind-green: #2ecc71; }
+        body { background-color: var(--ind-black); color: #fff; font-family: 'Segoe UI', sans-serif; margin: 0; display: flex; height: 100vh; overflow: hidden; }
+        
+        #narration-side { flex: 1; padding: 40px; display: flex; flex-direction: column; justify-content: center; background: linear-gradient(rgba(18, 18, 18, 0.9), rgba(18, 18, 18, 0.9)), url('sfondo.jpg'); background-size: cover; border-right: 3px solid var(--ind-steel); z-index: 2; position: relative; }
+        #image-side { flex: 0 0 45%; background-color: #000; background-position: center; background-size: cover; border-left: 4px solid var(--ind-orange); transition: background-image 0.5s ease; }
+
+        #logo-container { position: absolute; top: 30px; left: 30px; }
+        #logo-container img { width: 250px; height: auto; filter: drop-shadow(0 0 8px rgba(255,140,0,0.4)); }
+        
+        h1 { color: var(--ind-orange); text-transform: uppercase; margin-top: 140px; border-left: 5px solid var(--ind-orange); padding-left: 15px; margin-bottom: 5px; }
+        
+        #progress-bar-container { width: 100%; height: 4px; background: var(--ind-grey); margin-bottom: 10px; border-radius: 2px; overflow: hidden; }
+        #progress-bar { height: 100%; background: var(--ind-orange); width: 0%; transition: width 0.4s ease; box-shadow: 0 0 10px var(--ind-orange); }
+        
+        #step-counter { color: var(--ind-orange); font-family: 'Courier New', monospace; font-size: 1.1rem; text-shadow: 0 0 8px rgba(255,140,0,0.6); letter-spacing: 1px; }
+        #status-msg { font-size: 0.75rem; color: var(--ind-steel); font-family: monospace; text-transform: uppercase; margin-bottom: 20px; min-height: 1em; }
+
+        #text { font-size: 1.1rem; line-height: 1.6; margin-bottom: 30px; background: rgba(0,0,0,0.7); padding: 25px; border-radius: 4px; border: 1px solid rgba(255,140,0,0.1); }
+        
+        .options-container { display: flex; flex-direction: column; gap: 12px; }
+        
+        button { background: var(--ind-grey); color: #fff; border: 1px solid var(--ind-steel); padding: 15px; cursor: pointer; text-align: left; transition: all 0.3s; outline: none; -webkit-tap-highlight-color: transparent; }
+        
+        @media (hover: hover) {
+            button:hover { background: var(--ind-orange); color: #000; font-weight: bold; padding-left: 25px; }
+        }
+        
+        button:active { background: var(--ind-orange); color: #000; }
+        
+        .credits { position: absolute; bottom: 15px; left: 30px; font-size: 0.7rem; color: var(--ind-steel); opacity: 0.6; }
+        .error-msg { color: #ff4444; font-weight: bold; }
+        .success-msg { color: var(--ind-green); font-weight: bold; }
+
+        /* FIX PER SMARTPHONE */
+        @media (max-width: 800px) { 
+            body { flex-direction: column; overflow-y: auto; } 
+            #image-side { flex: 0 0 300px; order: -1; border-left: none; border-bottom: 4px solid var(--ind-orange); } 
+            #logo-container { position: relative; top: 0; left: 0; margin-bottom: 20px; text-align: center; }
+            #logo-container img { width: 200px; }
+            h1 { margin-top: 10px; } 
+            #narration-side { padding: 20px; }
+        }
+    </style>
+</head>
+<body onclick="startMusic()">
+
+<audio id="bgm" loop><source src="musica.mp3" type="audio/mpeg"></audio>
+
+<div id="narration-side">
+    <div id="logo-container"><img src="logo.jpg" alt="HTS Logo"></div>
+    <h1 id="title">HTS LINE CONTROL</h1>
+    <p style="font-size: 0.8em; color: #666; font-style: italic; margin-top: 0; margin-bottom: 20px;">
+        Un piccolo test! Ovviamente in versione scherzosa alla Ino!
+    </p>
+
+    <div id="ui-elements">
+        <div id="progress-bar-container"><div id="progress-bar"></div></div>
+        <div id="step-counter">FASE: <span id="current-step">1</span>/12</div>
+        <div id="status-msg">Inizializzazione sistemi...</div>
+    </div>
+
+    <div id="text">Inizializzazione...</div>
+    <div id="options" class="options-container"></div>
+    <div class="credits">Music by Dvir Silverstone from Pixabay</div>
+</div>
+
+<div id="image-side"></div>
+
+<script>
+const statusMessages = { 1: "Verifica spessore laminato...", 2: "Calibrazione giri mandrino CNC...", 3: "Analisi densità palladio nel bagno...", 4: "Controllo spettro lampade UV...", 5: "Monitoraggio temperatura acido incisione...", 6: "Verifica raddrizzatori corrente...", 7: "Sincronizzazione telecamere AOI...", 8: "Preriscaldamento forni polimerizzazione...", 9: "Controllo viscosità inchiostro...", 10: "Analisi spessore deposito oro...", 11: "Verifica pressione lame scoring...", 12: "Caricamento file di test elettrico..." };
+
+const storyData = {
+    1: { image: "taglio.jpg", A: { text: "TAGLIO: Qual è la tolleranza standard per il taglio dei pannelli?", options: [{text: "+/- 0.1 mm", next: 2, correct: "Bravo! La tolleranza di 0.1mm garantisce che il pannello sia compatibile con i sistemi di caricamento automatico e i pin di registro delle macchine successive."}, {text: "Nessuna", next: "morte", reason: "Senza tolleranza il magazziniere decide le misure a sentimento. Buona fortuna!"}, {text: "5mm", next: "retry", reason: "5mm? Stiamo costruendo un circuito o un mobile da giardino?"}] }, B: { text: "TAGLIO: Come si evita la delaminazione dei bordi?", options: [{text: "Lame affilate e velocità costante", next: 2, correct: "Esatto! Un taglio netto impedisce alle fibre di vetro di separarsi dalla resina, evitando infiltrazioni chimiche nei processi successivi."}, {text: "Pressione manuale", next: "morte", reason: "Bordi sbeccati e schegge ovunque. Hai creato un'arma bianca, non un PCB."}, {text: "Lubrificazione", next: "retry", reason: "L'olio contamina il rame. Non si attaccherà più nulla, nemmeno la tua dignità professionale."}] }, C: { text: "TAGLIO: Qual è l'umidità di stoccaggio ideale?", options: [{text: "Sotto il 50% UR", next: 2, correct: "Ottimo! Mantenere l'FR4 asciutto evita l'assorbimento di umidità che causerebbe delaminazioni (effetto popcorn) durante la saldatura."}, {text: "90% UR", next: "morte", reason: "In saldatura l'umidità esplode e il PCB si gonfia come un turista al all you can eat."}, {text: "Indifferente", next: "retry", reason: "L'FR4 è igroscopico. Se lo ignori, si curverà come una banana al sole. Produci circuiti o boomerang?"}] }, D: { text: "TAGLIO: Cosa significa FR4?", options: [{text: "Flame Retardant 4", next: 2, correct: "Corretto! Indica un materiale rinforzato con fibra di vetro ed epossidica che risponde allo standard di autoestinguenza UL94V-0."}, {text: "Fiber 4", next: "morte", reason: "La sicurezza antincendio è un optional? Se l'ufficio brucia, sappiamo chi ringraziare."}, {text: "Fast 4", next: "retry", reason: "Non è la marcia di un'auto. Ripassa la nomenclatura NEMA."}] } },
+    2: { image: "foratura.jpg", A: { text: "FORATURA: Come garantisci il registro dei fori?", options: [{text: "Pinning meccanico", next: 3, correct: "Esatto! L'uso di spine di registro assicura che il pacco di pannelli sia perfettamente allineato alle coordinate della macchina CNC."}, {text: "A occhio", next: "morte", reason: "Hai centrato tutto tranne i pad. Hai prodotto un colino da tè molto costoso."}, {text: "Velocità bassa", next: "retry", reason: "Andare piano non serve se il pannello balla il samba sul piano di lavoro."}] }, B: { text: "FORATURA: Vita media di una punta da 0.3mm?", options: [{text: "1500-2000 fori", next: 3, correct: "Giusto! Oltre questo limite l'usura della punta genera calore eccessivo e 'smear', compromettendo la qualità del foro."}, {text: "Finché dura", next: "morte", reason: "La punta si spezza e la macchina fora l'aria. 500 fori mancanti, useremo quelle schede come vele!."}, {text: "10 fori", next: "retry", reason: "Con questi costi, l'azienda fallisce prima che tu fisca il turno ."}] }, C: { text: "FORATURA: Cos'è il Resin Smear?", options: [{text: "Resina fusa sulle pareti del foro", next: 3, correct: "Corretto! È causato dal calore della punta che fonde la resina, coprendo le facce dei layer interni e impedendo il contatto elettrico."}, {text: "Un lubrificante", next: "morte", reason: "Magari! È colla fusa che isola i contatti. Silenzio radio totale."}, {text: "Una fase di pulizia", next: "retry", reason: "Confondi il problema con la soluzione. Il Desmear pulisce, lo Smear sporca!"}] }, D: { text: "FORATURA: Quale funzione ha l'Entry Sheet?", options: [{text: "Centraggio e scarico bave", next: 3, correct: "Bravo! L'entry sheet impedisce alla punta di deviare all'impatto e protegge la superficie superiore del rame dalle bave di foratura."}, {text: "Per estetica", next: "morte", reason: "Deve fare colpo sulla foratrice?"}, {text: "Dissipare il calore", next: "retry", reason: "Da quando facciamo anche radiatori?."}] } },
+    3: { image: "metallizzazione.jpg", A: { text: "METALLIZZAZIONE: Quali sono i materiali per rendere i fori conduttivi?", options: [{text: "Palladio e Rame chimico", next: 4, correct: "Ottimo! Il palladio si deposita sulle pareti non conduttive (vetronite) fungendo da catalizzatore per il successivo deposito di rame."}, {text: "Vernice epossidica", next: "morte", reason: "Vernice? La vernice non conduce manco se la preghi in ginocchio."}, {text: "Acqua demineralizzata", next: "retry", reason: "A meno che non sia acqua santa, non creerà mai continuità elettrica."}] }, B: { text: "METALLIZZAZIONE: Quale ruolo ha il palladio?", options: [{text: "E' un catalizzatore per il rame", next: 4, correct: "Esatto! Senza il 'seme' di palladio, il rame chimico (electroless) non potrebbe precipitare sulle pareti del foro."}, {text: "Pulisce i residui", next: "morte", reason: "Senza palladio il rame non sa dove aggrapparsi. Fori di plastica e zero segnale."}, {text: "Riduce il diametro", next: "retry", reason: "Parliamo di spessori atomici, mica stiamo dando l'intonaco!"}] }, C: { text: "METALLIZZAZIONE: Cosa fa la fase di desmear?", options: [{text: "Pulisce le pareti del foro", next: 4, correct: "Corretto! Rimuove chimicamente la resina fusa (smear) dalle pareti e dai bordi dei layer interni per garantire il contatto."}, {text: "Lucida l'interno", next: "morte", reason: "Se lo lucidi a specchio, il rame scivola via. Ci serve rugosità!"}, {text: "Applica crema", next: "retry", reason: "Il desmear è un processo mordente, non spalma creme idratanti."}] }, D: { text: "METALLIZZAZIONE: Cosa monitori nel bagno?", options: [{text: "pH e concentrazione", next: 4, correct: "Giusto! L'equilibrio chimico è fondamentale per garantire che il rame si depositi in modo uniforme e con la giusta adesione."}, {text: "Colore e odore", next: "morte", reason: "Se senti l'odore, i vapori ti hanno già fritto i neuroni."}, {text: "Tempo", next: "retry", reason: "Il tempo non conta se la chimica è sbilanciata. Il foro resterà isolato."}] } },
+    4: { image: "camera_gialla.jpg", A: { text: "CAMERA GIALLA: Perché la luce è gialla?", options: [{text: "Perchè non espone il dry-film", next: 5, correct: "Bravo! Il photoresist è sensibile agli UV e alle frequenze blu. La luce gialla permette di lavorare senza 'bruciare' il materiale."}, {text: "Risparmio", next: "morte", reason: "Il film polimerizza sotto i neon bianchi. Hai bruciato la produzione. Genio."}, {text: "Per comfort", next: "retry", reason: "Chiamarlo 'comfort' è un eufemismo creativo. Lo spieghi tu agli operatori con il mal di testa?"}] }, B: { text: "CAMERA GIALLA: Cos'è il dry film?", options: [{text: "Photoresist polimerico", next: 5, correct: "Corretto! È una pellicola fotosensibile che, una volta esposta e sviluppata, protegge le aree di rame che vogliamo mantenere."}, {text: "Carta di cotone al 100%", next: "morte", reason: "Lavori per Salvador della Casa di Carta? Il nucleo anti-falsificazione sta venendo a prenderti!"}, {text: "Colla vinilica", next: "retry", reason: "Capo e Muciaccia sono fieri di te. Io no!."}] }, C: { text: "CAMERA GIALLA: Qual è la temperatura di laminazione?", options: [{text: "Circa 100°C", next: 5, correct: "Esatto! Il calore ammorbidisce il polimero permettendogli di aderire perfettamente al rame micro-rugoso."}, {text: "Si fa a freddo", next: "morte", reason: "I ghiaccioli si fanno a freddo... e presto ti manderò a venderli ai pinguini!"}, {text: "500°C", next: "retry", reason: "Hai fuso il polimero e saldato i rulli in un unico blocco di inutilità."}] }, D: { text: "CAMERA GIALLA: Cosa controlli dopo lo sviluppo?", options: [{text: "La definizione delle piste", next: 5, correct: "Giusto! Verifichi che non ci siano residui di film (piedini) che causerebbero cortocircuiti dopo l'incisione."}, {text: "Il Peso", next: "morte", reason: "Cosa vendiamo, bresaola? Se restano residui avrai cortocircuiti ovunque."}, {text: "L'odore", next: "retry", reason: "Non siamo a una degustazione di vini, anche se penso che tu un goccetto te lo sia già fatto!"}] } },
+    5: { image: "incisione.jpg", A: { text: "INCISIONE: Cosa fai se c'è troppo under-cut?", options: [{text: "Aumenta velocità nastro", next: 6, correct: "Corretto! Riducendo il tempo di permanenza nell'acido, l'attacco laterale sotto il photoresist viene limitato."}, {text: "Aumenta pressione", next: "morte", reason: "Più pressione = più erosione laterale. Hai cancellato le piste dalla faccia della terra. Tabula rasa."}, {text: "Ci spruzzi dell'acqua", next: "retry", reason: "L'acqua diluisce solo la tua speranza di consegnare il lavoro in tempo."}] }, B: { text: "INCISIONE: Da cosa è composta la soluzione chimica?", options: [{text: "Cloruro Ferrico", next: 6, correct: "Esatto! È uno dei reagenti standard (acido o alcalino) per corrodere il rame non protetto dal resist."}, {text: "Sapone allo zolfo", next: "morte", reason: "Il sapone pulisce, l'incisore mangia il metallo. Ma capisco che tu senta odore di zolfo!"}, {text: "Alcool isopropilico", next: "retry", reason: "Alcool usalo per dimenticare questo disastro a fine turno."}] }, C: { text: "INCISIONE: Cosa fa lo stripping?", options: [{text: "Rimuove photoresist", next: 6, correct: "Bravo! Una volta inciso il rame, il photoresist non serve più e deve essere rimosso per esporre il circuito finito."}, {text: "Rimuove il rame", next: "morte", reason: "Se rimuovi il rame ora, ottieni un sottobicchiere minimalista di vetroresina."}, {text: "Pulisce a fondo", next: "retry", reason: "Siamo in una pubblicità di detersivo per piatti?"}] }, D: { text: "INCISIONE: Cosa controlli a fine processo?", options: [{text: "Assenza di residui di rame e integrità delle piste", next: 6, correct: "Ottimo! Verifichi che l'acido abbia fatto il suo dovere senza 'mangiare' le piste troppo sottili."}, {text: "Il colore", next: "morte", reason: "L'unico colore sarà rosso fuoco! E lo vedrà il cliente quando da quel pcb partiranno le fiamme!"}, {text: "Il meteo", next: "retry", reason: "La chimica se ne frega se piove o c'è il sole. Guarda i pannelli!"}] } },
+    6: { image: "elettrolitico.jpg", A: { text: "RIPORTO: Qual è il parametro chiave?", options: [{text: "La densità di corrente", next: 7, correct: "Esatto! Regolare gli Ampere per decimetro quadrato garantisce un deposito di rame compatto, uniforme e lucido."}, {text: "Volt fissi", next: "morte", reason: "Corrente fuori controllo = rame bruciato e poroso come una spugna marina."}, {text: "Il tempo", next: "retry", reason: "Senza la giusta corrente puoi aspettare una settimana e non crescerà nulla."}] }, B: { text: "RIPORTO: Quale spessore di rame è lo standard?", options: [{text: "35 micron", next: 7, correct: "Corretto! È lo standard per garantire affidabilità in condizioni gravose e resistere agli stress termici di saldatura."}, {text: "1 micron", next: "morte", reason: "Quello è lo spessore del ghiaccio  su cui stai camminando."}, {text: "1 mm", next: "retry", reason: "Non un'armatura per crociati! Non entrerà mai nei fori."}] }, C: { text: "RIPORTO: Perché è necessaria l’agitazione del bagno?", options: [{text: "Uniformità dello spessore e corretto ricambio ionico", next: 7, correct: "Ottimo! L'agitazione porta ioni 'freschi' sulla superficie del pannello ed evita bolle di idrogeno nei fori."}, {text: "La velocità", next: "morte", reason: "Senza agitazione il deposito diventa fragile come un castello di carte."}, {text: "Il calore", next: "retry", reason: "Serve a muovere gli ioni, non a mescolare il minestrone!"}] }, D: { text: "RIPORTO: Qual è la funzione degli anodi?", options: [{text: "Fonte di rame e mantenimento dell’equilibrio ionico", next: 7, correct: "Giusto! Gli anodi di rame si sciolgono nel bagno per rimpiazzare il metallo che si deposita sui tuoi PCB."}, {text: "Fungono da filtro", next: "morte", reason: "Se l'anodo filtra, il bagno si esaurisce e la produzione muore."}, {text: "Fanno da supporto", next: "retry", reason: "Gli anodi si sacrificano per la causa, non stanno lì a fare il tifo per te!"}] } },
+    7: { image: "aoi.jpg", A: { text: "AOI: Cosa cerca?", options: [{text: "Difetti ottici", next: 8, correct: "Corretto! La Automated Optical Inspection confronta l'immagine reale con i dati CAD cercando corti, interruzioni o strozzature."}, {text: "Elettricità statica", next: "morte", reason: "L'AOI ha solo occhi. Se cerchi elettroni con la camera ti serve uno bravo."}, {text: "Verifica il peso", next: "retry", reason: "Controlliamo le piste, non stiamo pesando la frutta al mercato."}] }, B: { text: "AOI: Rispetto a cosa fa le verifiche?", options: [{text: "Dati Gerber", next: 8, correct: "Esatto! I file Gerber sono il riferimento matematico originale del progetto. La macchina non può sbagliare il confronto."}, {text: "Alla memoria dell'operatore", next: "morte", reason: "La memoria umana è un colabrodo. Affidarsi al ricordo porta alla cassa integrazione."}, {text: "A un disegno", next: "retry", reason: "Serve un file CAD vettoriale, non lo schizzo fatto sul tovagliolo del bar."}] }, C: { text: "AOI: Ha rilevato un corto, cosa fai?", options: [{text: "Verifica al microscopio ed eventuale rework", next: 8, correct: "Bravo! L'occhio umano conferma il difetto e, se possibile, si procede alla rimozione chirurgica del rame in eccesso."}, {text: "Per uno solo lo ignoro", next: "morte", reason: "Ignorare un corto significa spedire una bomba a orologeria."}, {text: "Lo pulisco con uno straccio", next: "retry", reason: "Il corto è rame residuo, non polvere. La pulizia non basta."}] }, D: { text: "AOI: Qual è il suo limite?", options: [{text: "Eccesso di zelo e false chiamate", next: 8, correct: "Giusto! Spesso i riflessi del rame vengono scambiati per difetti (pseudo-errori), richiedendo la verifica manuale."}, {text: "Nessuno", next: "morte", reason: "Non ha la vista a raggi X. Non è Superman, è solo una camera costosa."}, {text: "Velocità", next: "retry", reason: "Il limite è distinguere un difetto fatale da un riflesso. Non è così semplice."}] } },
+    8: { image: "soldermask.jpg", A: { text: "SOLDERMASK: A cosa serve?", options: [{text: "Protezione e isolamento", next: 9, correct: "Esatto! Impedisce l'ossidazione del rame e previene i ponti di stagno tra i pad durante la saldatura dei componenti."}, {text: "Per estetica", next: "morte", reason: "Senza maschera i ponti di stagno uniranno tutto. Il verde non è per le pareti della tua cucina."}, {text: "Per dare spessore", next: "retry", reason: "Lo scopo è isolare. Lo spessore è solo una conseguenza fisica."}] }, B: { text: "SOLDERMASK: Come avviene la polimerizzazione?", options: [{text: "Attraverso forni UV", next: 9, correct: "Corretto! Come per il dry film, l'inchiostro fotosensibile indurisce solo dove viene colpito dalla radiazione ultravioletta."}, {text: "Aria", next: "morte", reason: "Puoi aspettare un secolo, rimarrà una melma appiccicosa."}, {text: "Luce", next: "retry", reason: "Serve una lunghezza d'onda specifica, non basta la torcia del cellulare."}] }, C: { text: "SOLDERMASK: Qual è lo spessore ideale?", options: [{text: "20 micron", next: 9, correct: "Bravo! Uno spessore sufficiente per coprire gli spigoli delle piste senza creare scalini eccessivi che ostacolano il montaggio."}, {text: "1 mm", next: "morte", reason: "Troppo alto! I componenti galleggeranno senza toccare i pad. Hai creato un materasso."}, {text: "0.05um", next: "retry", reason: "Non ti resta che afidarti alla provvidenza."}] }, D: { text: "SOLDERMASK: Di che colore deve essere?", options: [{text: "Verde è lo standard", next: 9, correct: "Giusto! Il verde offre il miglior contrasto per l'ispezione ottica ed è il pigmento più performante tecnicamente."}, {text: "Rosso", next: 9, correct: "Corretto! Sebbene il verde sia lo standard, il rosso è un'alternativa comune per motivi estetici o di branding."}, {text: "Amaranto", next: "retry", reason: "Il colore è estetica, ma se scegli l'amaranto il cliente ti guarderà molto male."}] } },
+    9: { image: "serigrafia.jpg", A: { text: "SERIGRAFIA: A cosa serve?", options: [{text: "Al posizionamento dei componenti", next: 10, correct: "Esatto! Fornisce le legende (Silk-screen) necessarie per identificare i componenti, la polarità e i loghi aziendali."}, {text: "Come conduttore", next: "morte", reason: "È inchiostro isolante. Se conduce, sei in un universo parallelo."}, {text: "Per scriverci le note", next: "retry", reason: "Utile per i messaggini, ma serve a non montare i chip al contrario."}] }, B: { text: "SERIGRAFIA: Come aderisce?", options: [{text: "Post-curing", next: 10, correct: "Corretto! La cottura finale in forno stabilizza l'inchiostro rendendolo resistente ai solventi di lavaggio dei circuiti."}, {text: "Non serve nulla", next: "morte", reason: "Fantastico, il cliente riceverà un puzzle senza istruzioni."}, {text: "Con una soluzione a base di acqua", next: "retry", reason: "L'acqua lava tutto se non è cotto. Serve calore vero."}] }, C: { text: "SERIGRAFIA: Con quale metodo si stende?", options: [{text: "Inkjet o Telaio", next: 10, correct: "Ottimo! La stampa digitale (inkjet) è ormai lo standard per velocità e precisione, ma il telaio resiste per grandi volumi."}, {text: "A mano", next: "morte", reason: "Scrittura a mano? Cosa sei, un monaco amanuense?"}, {text: "Con il laser", next: "retry", reason: "E chi sei il Dottor Male? Il laser incide, la stampa è un deposito."}] }, D: { text: "SERIGRAFIA: Colore?", options: [{text: "Bianco tipico", next: 10, correct: "Giusto! Il bianco offre la massima leggibilità sopra il soldermask verde."}, {text: "Oro", next: "morte", reason: "Sì, mettiamoci anche i brillantini. È elettronica, non alta moda."}, {text: "Nero", next: "retry", reason: "Possibile, ma si usa se il fondo è chiaro. Il bianco resta il re."}] } },
+    10: { image: "finitura.jpg", A: { text: "FINITURA: In quale caso si preferisce l'ENIG?", options: [{text: "Planarità BGA", next: 11, correct: "Esatto! L'oro chimico (Electroless Nickel Immersion Gold) offre una superficie perfettamente piatta, ideale per i micro-BGA."}, {text: "Per risparmiare", next: "morte", reason: "L'oro costa una fortuna. Se vuoi risparmiare così la contabilità ti cercherà con i forconi."}, {text: "Per bellezza", next: "retry", reason: "Sicuramente sarà scichettoso, ma no deve non sfilare sul red carpet. Scegli la funzione!"}] }, B: { text: "FINITURA: Quale materiale si deposista con la HAL?", options: [{text: "Stagno fuso", next: 11, correct: "Bravo! La Hot Air Leveling consiste nell'immergere la scheda nello stagno fuso e livellarla con getti d'aria calda."}, {text: "La vernice", next: "morte", reason: "Vernice sui pad? Trasformi un circuito in plastica inerte. Impossibile saldare."}, {text: "Il piombo", next: "retry", reason: "Se non sei un medico o un militare rimani dove sei, stanno arrivando dei tizi!"}] }, C: { text: "FINITURA: Cos'è OSP?", options: [{text: "Protezione organica", next: 11, correct: "Corretto! L'Organic Solderability Preservative è un film sottilissimo che protegge il rame finché non viene saldato."}, {text: "Oro elettrolitico", next: "morte", reason: "L'OSP decade. Se pensi sia oro, rimarrai deluso quando i pad diventeranno neri in due giorni."}, {text: "Una pasta", next: "retry", reason: "È un film chimico trasparente, non la pasta del capitano."}] }, D: { text: "FINITURA: Qual è lo spessore ideale di oro chimico?", options: [{text: "0.05 micron", next: 11, correct: "Ottimo! Uno strato minimo basta a proteggere il nichel sottostante dall'ossidazione senza compromettere la saldatura."}, {text: "1 mm", next: "morte", reason: "Ecco per cosa ti servivano i soldi della Casa di Carta!."}, {text: "Quanto capita", next: "retry", reason: "E quando capita sarà la risposta del cliente quando dovrà pagare!"}] } },
+    11: { image: "scoring.jpg", A: { text: "SCORING: Quanto deve essere profondo?", options: [{text: "Profondità 1/3", next: 12, correct: "Giusto! Lasciare un terzo del materiale centrale garantisce stabilità al pannello e facilità di separazione finale."}, {text: "Profondità", next: "morte", reason: "Pioggia di coriandoli di vetronite, buon carnevale!"}, {text: "Molto leggero", next: "retry", reason: "L'operatore dovrà usare una sega circolare per separare i pcb e poi verrà a cercarti."}] }, B: { text: "SCORING: Perchè spesso si preferisce alla fresatura?", options: [{text: "Risparmio di tempo e materiale.", next: 12, correct: "Esatto! Lo scoring è molto più veloce e permette di affiancare i PCB senza sprecare il materiale tra uno e l'altro."}, {text: "Per spezzare i pannelli a mano", next: "morte", reason: "Si fa, ma è da macellai. La fibra si stressa e le piste crepano."}, {text: "Per evitare risalite", next: "retry", reason: "Può capitare, ma non è il motivo economico principale."}] }, C: { text: "SCORING: Cosa sono i Testimoni quando si parla di fresatura?", options: [{text: "Punti di tenuta", next: 12, correct: "Bravo! Sono piccoli ponticelli di materiale che tengono il PCB attaccato alla cornice durante la lavorazione."}, {text: "Gli ispettori", next: "morte", reason: "E hai il diritto di rimanere in silenzio... tutto verrà usato contro di te!"}, {text: "Dei buchi", next: "retry", reason: "A sentir dire buchi in una fabbrica di PCB rischi il linciaggio"}] }, D: { text: "SCORING: Qual è la sua Precisione?", options: [{text: "+/- 0.2mm", next: 12, correct: "Corretto! È la tolleranza meccanica tipica delle lame circolari sincronizzate sopra e sotto il pannello."}, {text: "1cm", next: "morte", reason: "Con un centimetro di errore non entra in una scatola da scarpe. Mai pensato di produrre zoccoli?"}, {text: "Zero", next: "retry", reason: "L'errore zero non esiste. Accetta i limiti della fisica."}] } },
+    12: { image: "test_finale.jpg", A: { text: "TEST: Perchè scegliere Flying Probe?", options: [{text: "Non implica costi per creare una maschera di test", next: "vittoria", correct: "Perfetto! Le sonde mobili sono ideali per prototipi e piccoli lotti perché non richiedono attrezzature dedicate."}, {text: "Per controllare il colore", next: "morte", reason: "La scheda è verde, ma elettricamente morta. Hai spedito un fermacarte."}, {text: "Per verificare il peso", next: "retry", reason: "Se gli elettroni pesano troppo li mettiamo a dieta? È un test elettrico!"}] }, B: { text: "TEST: Perchè usare un letto d'aghi?", options: [{text: "E' molto più veloce rispetto a Flying Probe", next: "vittoria", correct: "Esatto! Testando tutti i punti contemporaneamente, è la scelta obbligata per la produzione di massa."}, {text: "Per non appoggiare i pcb sul piano", next: "morte", reason: "Certo, è un fachiro indiano, così sta comodo mentre lo fulmini!"}, {text: "Per l'ispezione", next: "retry", reason: "L'ispezione è ottica. Qui parliamo di contatto fisico violento."}] }, C: { text: "TEST: Un circuito non passa il test cosa fai?", options: [{text: "Lo segnalo, forse potrà essere riparato", next: "vittoria", correct: "Giusto! L'affidabilità si basa sulla certezza del prodotto, ma un circuito non sempre è da buttare.."}, {text: "Lo spedisco", next: "morte", reason: "Il cliente se ne accorge quando la macchina da un milione non parte. Carriera finita."}, {text: "Identifico X-OUT", next: "retry", reason: "Valida solo se il contratto lo prevede. Non barare sui pannelli!"}] }, D: { text: "TEST: Il test segnala un corto?", options: [{text: "Lo segno con un bollino rosso , il controllo finale verificherà se può rimuoverlo o meno", next: "vittoria", correct: "Corretto! La marcatura permette un'analisi post-test per capire se il difetto è riparabile o definitivo."}, {text: "Lo spedisco", next: "morte", reason: "Il corto è interno. Il cliente monterà componenti costosi e tu pagherai il danno."}, {text: "Spero si stacchi", next: "retry", reason: "Certo. Magari matura e cade... come sei caduto tu dal seggiolone!"}] } }
+};
+
+let currentSet = ['A', 'B', 'C', 'D'][Math.floor(Math.random() * 4)];
+let lastStep = 1;
+
+function startMusic() { document.getElementById('bgm').play().catch(e => {}); }
+
+// ALGORITMO FISHER-YATES PER VERO RIMESCOLAMENTO
+function shuffleArray(array) {
+    for (let i = array.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [array[i], array[j]] = [array[j], array[i]];
+    }
+    return array;
+}
+
+function renderNode(step, feedback = "", isCorrect = false) {
+    if (document.activeElement) document.activeElement.blur();
+
+    const textEl = document.getElementById('text');
+    const optsEl = document.getElementById('options');
+    const imgSide = document.getElementById('image-side');
+    const uiContainer = document.getElementById('ui-elements');
+    const progBar = document.getElementById('progress-bar');
+    const statusTxt = document.getElementById('status-msg');
+
+    if (step === "vittoria") {
+        uiContainer.style.display = "none";
+        textEl.innerHTML = `<span class="success-msg">PRODUZIONE COMPLETATA!</span><br><br>Hai gestito correttamente ogni fase. Il lotto è pronto per la spedizione.`;
+        optsEl.innerHTML = `<button onclick="window.open('https://www.htspcb.com', '_blank')">VISITA SITO HTS</button><button onclick="location.reload()">NUOVO LOTTO</button>`;
+        imgSide.style.backgroundImage = "url('copertina.jpg')";
+        return;
+    }
+
+    if (feedback !== "") {
+        uiContainer.style.display = "none";
+        if (isCorrect) {
+            textEl.innerHTML = `<span class="success-msg">OTTIMO LAVORO!</span><br><br>${feedback}`;
+            optsEl.innerHTML = `<button onclick="renderNode(${step})">PROCEDI ALLA FASE SUCCESSIVA</button>`;
+        } else {
+            textEl.innerHTML = `<span class="error-msg">${feedback}</span>`;
+            optsEl.innerHTML = `<button onclick="${step === 'morte' ? 'location.reload()' : 'renderNode(lastStep)'}">${step === 'morte' ? 'RIAVVIA SISTEMA' : 'RITENTA FASE'}</button>`;
+        }
+        return;
+    }
+
+    uiContainer.style.display = "block";
+    document.getElementById('current-step').innerText = step;
+    progBar.style.width = (step / 12 * 100) + "%";
+    statusTxt.innerText = statusMessages[step] || "Monitoraggio linea...";
+
+    lastStep = step;
+    const phase = storyData[step];
+    const q = phase[currentSet];
+    
+    imgSide.style.backgroundImage = `url('${phase.image}')`;
+    textEl.innerText = q.text;
+    optsEl.innerHTML = '';
+    
+    // RIMESCOLAMENTO OPZIONI
+    const shuffledOptions = shuffleArray([...q.options]);
+    
+    shuffledOptions.forEach(o => {
+        const b = document.createElement('button');
+        b.innerText = o.text;
+        b.onclick = () => {
+            if (o.correct) {
+                renderNode(o.next, o.correct, true);
+            } else {
+                renderNode(o.next, o.reason, false);
+            }
+        };
+        optsEl.appendChild(b);
+    });
+}
+
+window.onload = () => renderNode(1);
+</script>
+</body>
+</html>
